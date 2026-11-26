@@ -4,6 +4,10 @@ import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -81,5 +85,63 @@ class SojApplicationTests {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"A+B\"}"))
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/api/problems/-1").with(user(teacher))).andExpect(status().isNotFound());
+    }
+
+    private long createSubmissionProblem() {
+        return jdbc.queryForObject("""
+                INSERT INTO problems (problem_title, problem_explanation)
+                VALUES (?, '제출 언어 테스트') RETURNING id
+                """, Long.class, "제출 " + UUID.randomUUID());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"CPP17, int main() {}", "PY3, print(42)"})
+    void storesSubmissionLanguageAndReturnsItOnlyToTheOwner(String language, String source) throws Exception {
+        long problemId = createSubmissionProblem();
+        UserDetails student = account("STUDENT");
+        String request = """
+                {"problemId":%d,"language":"%s","sourceCode":"%s\\n"}
+                """.formatted(problemId, language, source);
+        var created = mvc.perform(post("/api/submissions").with(user(student)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isCreated());
+
+        long id = jdbc.queryForObject("SELECT id FROM submissions WHERE problem_id = ?", Long.class, problemId);
+        created.andExpect(jsonPath("$.id").value(equalTo(id), Long.class));
+        assertThat(jdbc.queryForObject("SELECT language FROM submissions WHERE id = ?", String.class, id))
+                .isEqualTo(language);
+        assertThat(jdbc.queryForObject("SELECT source_code FROM submissions WHERE id = ?", String.class, id))
+                .isEqualTo(source + "\n");
+        mvc.perform(get("/api/submissions/{id}", id).with(user(student)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.language").value(language))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.sourceCode").doesNotExist());
+        mvc.perform(get("/api/submissions/list/0").param("id", Long.toString(id)).with(user(student)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].language").value(language))
+                .andExpect(jsonPath("$[0].sourceCode").doesNotExist());
+
+        UserDetails otherStudent = account("STUDENT");
+        mvc.perform(get("/api/submissions/{id}", id).with(user(otherStudent)))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/submissions/list/0").param("id", Long.toString(id)).with(user(otherStudent)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = "UNSUPPORTED")
+    void invalidSubmissionLanguageReturnsBadRequest(String language) throws Exception {
+        long problemId = createSubmissionProblem();
+        String languageField = language == null ? "" : ",\"language\":\"" + language + "\"";
+        String request = """
+                {"problemId":%d,"sourceCode":"print(42)"%s}
+                """.formatted(problemId, languageField);
+        mvc.perform(post("/api/submissions").with(user(account("STUDENT"))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM submissions WHERE problem_id = ?",
+                Long.class, problemId)).isZero();
     }
 }

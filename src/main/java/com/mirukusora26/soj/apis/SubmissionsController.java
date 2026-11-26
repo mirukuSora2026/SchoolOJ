@@ -35,8 +35,7 @@ public class SubmissionsController {
     public SubmitResponse submit(@AuthenticationPrincipal SojPrincipal principal,
                                  @RequestBody SubmitRequest req)
     {
-        long id = submitService.createSubmit(
-                principal.getUserId(), req.problemId(), req.sourceCode());
+        long id = submitService.createSubmit(principal.getUserId(), req);
         return new SubmitResponse(id);
     }
 

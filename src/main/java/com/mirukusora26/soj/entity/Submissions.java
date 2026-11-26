@@ -22,6 +22,9 @@ public class Submissions {
     @Column(nullable = false)
     private long problemId;
 
+    @Column(length = 16)
+    private String language;
+
     @Column(nullable = false, columnDefinition = "text")
     private String sourceCode;
 
