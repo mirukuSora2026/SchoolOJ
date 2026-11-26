@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: SOJ
+  datasource:
+    url: jdbc:postgresql://localhost:5432/soj
+    username: postgres
+    password: 1234
+    driver-class-name: org.postgresql.Driver
+
+  flyway:
+    # Existing SOJ databases predate migration history.
+    baseline-on-migrate: true
+    baseline-version: '0'
+  session:
+    jdbc:
+      initialize-schema: never
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+
+domain:
+  local: "127.0.0.1:8080"
+  url: ""
