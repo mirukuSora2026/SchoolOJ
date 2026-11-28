@@ -37,3 +37,4 @@ out/
 .vscode/
 
 *.sql
+!/src/main/resources/db/migration/R__soj_schema.sql
